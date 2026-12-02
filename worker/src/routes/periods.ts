@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { requireRole } from '../middleware/rbac';
 import { actorOf, auditStatement } from '../middleware/audit';
-import { isQuarterEnd, lockDate, nextQuarter, quarterFor, quartersBetween, today } from '../services/periods';
+import { isQuarterEnd, lockDate, quarterFor, quartersBetween, today } from '../services/periods';
 import { activeSnapshots, changesSinceLocked, snapshotStatements } from '../services/periodSnapshots';
 import type { VatScheme } from '../services/vatReturn';
 import type { Env } from '../types';
@@ -14,6 +14,12 @@ const router = new Hono<{ Bindings: Env }>();
 type LockRow = {
   id: string; period_start: string; period_end: string; locked_at: string; locked_by_name: string; note: string | null;
   unlocked_at: string | null; unlocked_by_name: string | null; unlock_reason: string | null;
+};
+
+const dayAfter = (iso: string) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
 };
 
 const quarterEndMonth = async (db: D1Database) =>
@@ -80,7 +86,11 @@ router.get('/', async (c) => {
     };
   });
 
-  return c.json({ lockDate: lock, quarterEndMonth: endMonth, quarters, history: lockRows });
+  // Locks taken on other quarter dates (before the VAT stagger was changed): they end mid-quarter,
+  // so the owner has to unlock them and lock again on the current dates
+  const misalignedLocks = active.map(l => l.period_end).filter(d => !isQuarterEnd(d, endMonth)).sort().reverse();
+
+  return c.json({ lockDate: lock, quarterEndMonth: endMonth, quarters, history: lockRows, misalignedLocks });
 });
 
 // POST /api/v1/periods/lock — lock a quarter that has ended, and everything before it
@@ -115,15 +125,19 @@ router.post('/lock', requireRole('owner', 'accountant'), async (c) => {
   const scheme = (await db.prepare('SELECT vat_scheme FROM company_settings WHERE id = 1')
     .first<{ vat_scheme: VatScheme }>())?.vat_scheme ?? 'standard';
   // (snapshotStatements keeps the newest few when that's many quarters)
+  // From the day after the lock date: the quarter after it, or, when the lock was taken on other
+  // quarter dates, the quarter it falls in (which this lock completes)
   const firstNew = lock
-    ? nextQuarter(quarterFor(lock, endMonth), endMonth).start
+    ? dayAfter(lock)
     : [await firstDate(db), quarter.start].filter((d): d is string => !!d).sort()[0]!;
   const snapshots = await snapshotStatements(db, id, quartersBetween(firstNew, periodEnd, endMonth), scheme);
-  // Only lands while no active lock reaches this far, so two people locking at once can't both
+  // Only lands while no active lock reaches this far, so two people locking at once can't both,
+  // and while the quarters still end in the month read above (not changed meanwhile in Settings)
   const fresh = {
     sql: `NOT EXISTS (SELECT 1 FROM period_locks WHERE unlocked_at IS NULL AND period_end >= ?)
-          AND NOT EXISTS (SELECT 1 FROM transactions WHERE is_reconciled = 0 AND date <= ?)`,
-    binds: [periodEnd, periodEnd],
+          AND NOT EXISTS (SELECT 1 FROM transactions WHERE is_reconciled = 0 AND date <= ?)
+          AND EXISTS (SELECT 1 FROM company_settings WHERE id = 1 AND vat_quarter_end_month = ?)`,
+    binds: [periodEnd, periodEnd, endMonth],
   };
   const [audited] = await db.batch([
     auditStatement(db, actorOf(c), {

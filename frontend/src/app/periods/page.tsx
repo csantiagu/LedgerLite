@@ -9,7 +9,7 @@ import { VatReturnFigures } from '@/components/VatReturnFigures';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth';
 import { formatDate, formatDateTime, formatPence } from '@/lib/formatters';
-import { alsoLocks, unlockable, type PeriodQuarter, type Periods } from '@/lib/periods';
+import { alsoLocks, misalignedLockText, unlockable, type PeriodQuarter, type Periods } from '@/lib/periods';
 
 export default function PeriodsPage() {
   return (
@@ -56,6 +56,7 @@ function PeriodsContent() {
   if (isLoading) return <div className="card h-48 animate-pulse bg-slate-50" />;
   if (error || !data) return <p className="text-sm text-red-700" role="alert">{(error as Error)?.message ?? 'Could not load periods'}</p>;
   const latestLocked = unlockable(data);
+  const misaligned = misalignedLockText(data, formatDate);
 
   return (
     <div className="space-y-6">
@@ -69,6 +70,23 @@ function PeriodsContent() {
           {data.lockDate ? <> Locked up to <strong>{formatDate(data.lockDate)}</strong>.</> : ' Nothing is locked yet.'}
         </p>
       </div>
+
+      {misaligned && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2 text-sm text-amber-900" role="alert">
+          <p>{misaligned}</p>
+          {role === 'owner' && !latestLocked && data.lockDate && (
+            <>
+              <label htmlFor="misaligned-reason" className="field-label">Reason</label>
+              <input id="misaligned-reason" className="input" value={reason} onChange={e => setReason(e.target.value)}
+                placeholder="e.g. VAT quarters changed to the HMRC dates" maxLength={1000} />
+              <button type="button" className="btn-danger text-sm" disabled={unlock.isPending || reason.trim().length < 3}
+                onClick={() => { setMessage(null); unlock.mutate(); }}>
+                {unlock.isPending ? 'Unlocking…' : `Unlock up to ${formatDate(data.lockDate)}`}
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       {message && (
         <p className={`text-sm ${message.error ? 'text-red-700' : 'text-slate-700'}`} role={message.error ? 'alert' : 'status'}>{message.text}</p>
