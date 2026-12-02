@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alsoLocks, awaitingReview, isLocked, staggerOf, unlockable, voidConfirmText, type PeriodQuarter } from '@/lib/periods';
+import { alsoLocks, awaitingReview, isLocked, misalignedLockText, staggerOf, unlockable, voidConfirmText, type PeriodQuarter } from '@/lib/periods';
 
 const q = (end: string, status: PeriodQuarter['status']): PeriodQuarter =>
   ({ start: `${end.slice(0, 5)}01-01`, end, label: end, status, unposted: 0, lock: null, snapshot: null, changedSinceLocked: [] });
@@ -32,5 +32,14 @@ describe('periods', () => {
     expect([3, 6, 9, 12].map(staggerOf)).toEqual([3, 3, 3, 3]);
     expect([1, 4, 7, 10].map(staggerOf)).toEqual([1, 1, 1, 1]);
     expect(staggerOf(11)).toBe(2);
+  });
+
+  it('explains locks left on other quarter dates', () => {
+    const fmt = (iso: string) => iso;
+    expect(misalignedLockText({}, fmt)).toBeNull();
+    expect(misalignedLockText({ misalignedLocks: [] }, fmt)).toBeNull();
+    const text = misalignedLockText({ misalignedLocks: ['2026-09-30', '2026-06-30'] }, fmt)!;
+    expect(text).toContain('2 locks end on 2026-09-30, 2026-06-30');
+    expect(text).toContain('until the lock ending 2026-06-30 is undone');
   });
 });

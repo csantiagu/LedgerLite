@@ -24,6 +24,8 @@ export type Periods = {
   quarterEndMonth: number;
   quarters: PeriodQuarter[];     // newest first
   history: PeriodLock[];
+  /** Ends of active locks taken on other quarter dates (before the VAT stagger changed), newest first */
+  misalignedLocks?: string[];
 };
 
 /** Whether a date is on or before the lock date, so nothing dated then can change. */
@@ -37,6 +39,17 @@ export function voidConfirmText(kind: 'invoice' | 'credit_note', issueDate: stri
   return `This ${what} is in a VAT quarter that has been reviewed and locked. Voiding it changes that quarter's `
     + 'VAT figures after they were filed (the VAT periods page will show the difference). To correct a filed '
     + `invoice, a credit note dated today is usually better.\n\nVoid this ${what} anyway? This cannot be undone.`;
+}
+
+/** What to tell the owner when locks were taken on other quarter dates, or null when all line up. */
+export function misalignedLockText(p: Pick<Periods, 'misalignedLocks'>, fmt: (iso: string) => string): string | null {
+  const ends = p.misalignedLocks ?? [];
+  if (!ends.length) return null;
+  const oldest = ends[ends.length - 1]!;
+  return `${ends.length === 1 ? 'A lock ends' : `${ends.length} locks end`} on ${ends.map(fmt).join(', ')}, `
+    + 'which is not the end of a VAT quarter on your current quarter dates (the quarters were changed after '
+    + `${ends.length === 1 ? 'it was' : 'they were'} locked). Unlock newest first until the lock ending ${fmt(oldest)} `
+    + 'is undone, then lock each filed quarter again so its figures are kept on the current dates.';
 }
 
 /** The newest quarter still locked: the only one that can be unlocked. */

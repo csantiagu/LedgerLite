@@ -8,9 +8,15 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AppShell } from '@/components/layout/AppShell';
 import { QUARTER_STAGGERS, staggerOf } from '@/lib/periods';
 import { RoleGuard } from '@/components/RoleGuard';
-import { api, API_BASE } from '@/lib/api';
+import { api, API_BASE, ApiError } from '@/lib/api';
 import { useAuthStore } from '@/lib/auth';
 import { formatDate } from '@/lib/formatters';
+
+/** The server's own sentence when it gave one (validation errors come back as an object). */
+const saveErrorText = (err: unknown) => {
+  const message = err instanceof ApiError ? (err.body as { error?: unknown } | null)?.error : undefined;
+  return typeof message === 'string' && message ? message : 'Save failed — try again';
+};
 
 const SettingsSchema = z.object({
   company_name:          z.string().max(200).optional().or(z.literal('')),
@@ -457,7 +463,9 @@ function CompanySettingsContent() {
           )}
 
           {save.isError && (
-            <span className="text-sm text-red-600">Save failed — try again</span>
+            <span className="text-sm text-red-600" role="alert">
+              {saveErrorText(save.error)}
+            </span>
           )}
         </div>
       </form>

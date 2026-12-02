@@ -5,6 +5,7 @@ import { requireRole } from '../middleware/rbac';
 import { actorOf, auditStatement, changedFields } from '../middleware/audit';
 import { checkUpload, fileResponse, IMAGE_TYPES } from '../services/files';
 import { DEFAULT_BODY, DEFAULT_SUBJECT, PLACEHOLDERS } from '../services/invoiceEmail';
+import { isQuarterEnd, ukDate } from '../services/periods';
 
 const router = new Hono<{ Bindings: Env; Variables: { user: AuthUser } }>();
 
@@ -81,19 +82,51 @@ router.patch('/', requireRole('owner'), async (c) => {
 
   const before = await c.env.DB.prepare('SELECT * FROM company_settings WHERE id = 1')
     .first<Record<string, unknown>>();
+
+  // Changing the VAT stagger: every locked quarter must still end on a quarter end of the new
+  // stagger, or the lock date would fall mid-quarter (no figures, can't be unlocked from the page).
+  const newEnd = d.vat_quarter_end_month;
+  let locksUnchanged: { sql: string; binds: unknown[] } | undefined;
+  if (newEnd !== undefined && newEnd !== before?.vat_quarter_end_month) {
+    const { results: locks } = await c.env.DB.prepare(
+      'SELECT period_end FROM period_locks WHERE unlocked_at IS NULL ORDER BY period_end DESC'
+    ).all<{ period_end: string }>();
+    const misfits = locks.filter(l => !isQuarterEnd(l.period_end, newEnd));
+    if (misfits.length) {
+      const earliest = misfits[misfits.length - 1]!.period_end;
+      return c.json({
+        error: `VAT quarters are locked up to ${ukDate(locks[0]!.period_end)} on the old quarter dates. `
+          + `In VAT periods, unlock every quarter up to and including the one ending ${ukDate(earliest)}, `
+          + 'newest first, then change the quarters and lock them again so their figures are taken on the new dates.',
+        lockedOnOldStagger: misfits.map(l => l.period_end),
+      }, 409);
+    }
+    // Only lands while the active locks are still the ones checked above (a lock added meanwhile
+    // could be on the old dates). Locks are only added after the newest or removed from the top,
+    // so their count and latest end show any change.
+    locksUnchanged = {
+      sql: `(SELECT COUNT(*) FROM period_locks WHERE unlocked_at IS NULL) = ?
+            AND COALESCE((SELECT MAX(period_end) FROM period_locks WHERE unlocked_at IS NULL), '') = ?`,
+      binds: [locks.length, locks[0]?.period_end ?? ''],
+    };
+  }
+
   const diff = changedFields(before ?? {}, d);
-  await c.env.DB.batch([
+  const [updated] = await c.env.DB.batch([
     c.env.DB.prepare(
-      `UPDATE company_settings SET ${sets.join(', ')} WHERE id = 1`
-    ).bind(...vals),
+      `UPDATE company_settings SET ${sets.join(', ')} WHERE id = 1 AND ${locksUnchanged?.sql ?? '1'}`
+    ).bind(...vals, ...(locksUnchanged?.binds ?? [])),
     ...(diff ? [auditStatement(c.env.DB, actorOf(c), {
       action: 'company.updated', resourceType: 'company_settings', ...diff,
       summary: `Changed ${Object.keys(diff.newValues).join(', ').replace(/_/g, ' ')}`,
-    })] : []),
+    }, locksUnchanged)] : []),
   ]);
+  if (locksUnchanged && !updated!.meta.changes) {
+    return c.json({ error: 'A VAT quarter was locked or unlocked meanwhile; refresh and try again' }, 409);
+  }
 
-  const updated = await c.env.DB.prepare('SELECT * FROM company_settings WHERE id = 1').first();
-  return c.json(updated);
+  const row = await c.env.DB.prepare('SELECT * FROM company_settings WHERE id = 1').first();
+  return c.json(row);
 });
 
 // PUT /api/v1/settings/company/migration — mark the QuickBooks migration complete (bank lines can

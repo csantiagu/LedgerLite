@@ -51,7 +51,7 @@ export const isQuarterEnd = (date: string, endMonth: number) => quarterFor(date,
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
-const ukDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+export const ukDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
 export type Locked = { ok: false; status: 423; error: string };
 
