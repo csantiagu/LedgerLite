@@ -21,7 +21,7 @@
     "react-dom": "^19.3.0",
     "react-hook-form": "^7.53.0",
     "tailwind-merge": "^2.5.0",
-    "zod": "^3.23.0",
+    "zod": "^4.6.7",
     "zustand": "^5.0.0"
   },
   "devDependencies": {
@@ -29,11 +29,14 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@vitest/coverage-v8": "^4.1.11",
+    "@vitest/coverage-v8": "^4.1.12",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.13",
     "typescript": "^5.5.0",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
+  },
+  "allowScripts": {
+    "fsevents@2.3.3": true
   }
 }
