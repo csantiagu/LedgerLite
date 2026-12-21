@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -26,15 +26,27 @@ export function EmailInvoiceForm({ invoiceId, onClose }: { invoiceId: string; on
     gcTime: 0,
   });
 
-  if (isLoading) return <div className="card h-40 animate-pulse bg-slate-50" />;
-  if (isError || !preview) {
-    return (
-      <div className="card">
-        <p className="text-sm text-red-700" role="alert">Couldn’t prepare the email.</p>
-      </div>
-    );
-  }
-  return <EmailFields invoiceId={invoiceId} preview={preview} onClose={onClose} />;
+  // The form opens below the whole invoice, usually off-screen: bring it into view, or the
+  // button looks like it does nothing
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }, []);
+
+  return (
+    <div ref={box} className="scroll-mt-4">
+      {isLoading ? (
+        <div className="card h-40 animate-pulse bg-slate-50" />
+      ) : isError || !preview ? (
+        <div className="card">
+          <p className="text-sm text-red-700" role="alert">Couldn’t prepare the email.</p>
+        </div>
+      ) : (
+        <EmailFields invoiceId={invoiceId} preview={preview} onClose={onClose} />
+      )}
+    </div>
+  );
 }
 
 function EmailFields({ invoiceId, preview, onClose }: { invoiceId: string; preview: Preview; onClose: () => void }) {
