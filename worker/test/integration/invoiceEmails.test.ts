@@ -45,9 +45,12 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
+// Far in the future: markOverdue compares due dates with today, so a past date turns 'sent' into 'overdue'
+const DUE = '2099-12-03';
+
 const finalised = async () => {
   const inv = (await call('POST', '/api/v1/invoices', {
-    client_id: clientId, issue_date: '2026-11-03', due_date: '2026-12-03',
+    client_id: clientId, issue_date: '2026-11-03', due_date: DUE,
     items: [{ description: 'Joinery', quantity: 1, unit_price: 100_000, tax_rate: 0.2 }],
   })).body as { id: string };
   expect((await call('POST', `/api/v1/invoices/${inv.id}/finalize`)).status).toBe(200);
@@ -124,7 +127,7 @@ describe('the email form', () => {
       attachment: `${invoice_number}.pdf`,
       problems: [],
     });
-    expect(preview.message).toContain('for £1,200.00, dated 3 November 2026.\nPayment is due by 3 December 2026.\n\nKind regards,');
+    expect(preview.message).toContain('for £1,200.00, dated 3 November 2026.\nPayment is due by 3 December 2099.\n\nKind regards,');
   });
 
   it('doesn’t ask for payment on a credit note or a paid invoice', async () => {
@@ -155,7 +158,7 @@ describe('the email form', () => {
 
   it('says what stops a draft being emailed, and is for the owner only', async () => {
     const draft = (await call('POST', '/api/v1/invoices', {
-      client_id: clientId, issue_date: '2026-11-03', due_date: '2026-12-03',
+      client_id: clientId, issue_date: '2026-11-03', due_date: DUE,
       items: [{ description: 'Work', quantity: 1, unit_price: 100, tax_rate: 0 }],
     })).body as { id: string };
     expect((await call('GET', `/api/v1/invoices/${draft.id}/email`)).body.problems)
@@ -275,7 +278,7 @@ describe('sending', () => {
 
   it('refuses drafts, void invoices, no PDF, no From address and no API key, without calling Resend', async () => {
     const draft = (await call('POST', '/api/v1/invoices', {
-      client_id: clientId, issue_date: '2026-11-03', due_date: '2026-12-03',
+      client_id: clientId, issue_date: '2026-11-03', due_date: DUE,
       items: [{ description: 'Work', quantity: 1, unit_price: 100, tax_rate: 0 }],
     })).body as { id: string };
     expect((await call('POST', `/api/v1/invoices/${draft.id}/email`, email())).status).toBe(409);
